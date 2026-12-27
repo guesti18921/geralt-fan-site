@@ -1,7 +1,9 @@
 # Geralt's World
 
-The PHP site lives in `geralt2/`. The public site at `https://geralt.m1strell.com/` is a static export on Cloudflare Workers.
+The PHP site lives in `geralt2/`. Cloudflare Workers serves a static export at https://geralt.m1strell.com/.
 
-To update it, start the PHP server from `geralt2/` with `php -S 127.0.0.1:8087`, then run `python export_static.py` from the repository root. Check the generated `static-export/` pages. Deploy with `npx wrangler deploy --assets ./static-export --name geralt-world --compatibility-date 2026-12-27 --routes "geralt.m1strell.com/*"`.
+Run `python export_static.py` from the repository root with PHP CLI and Python 3 on PATH. The exporter renders each template in Russian and English, checks internal page links and copies assets to `static-export/`. It does not need a local PHP server.
 
-The exporter creates Russian and English pages and copies CSS, JavaScript, and images. Language selection uses separate static paths.
+Preview with `npx wrangler dev --assets ./static-export --name geralt-world --compatibility-date 2026-12-27 --local`. Check navigation from the root, language switching, gallery and bestiary. Old root links such as `/world.html` and `/gallery.php` redirect to the Russian sections. The language switcher uses explicit paths and a session cookie remembers the language on the homepage.
+
+Publish with `npx wrangler deploy --assets ./static-export --name geralt-world --compatibility-date 2026-12-27 --routes "geralt.m1strell.com/*"`.

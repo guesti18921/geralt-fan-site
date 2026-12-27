@@ -1,21 +1,90 @@
-import http.cookiejar, pathlib, re, shutil, urllib.request
-root=pathlib.Path(__file__).parent
-src=root/'geralt2'
-out=root/'static-export'
-out.mkdir(exist_ok=True)
-for d in ('css','js','images'):
-    shutil.copytree(src/d,out/d,dirs_exist_ok=True)
-base='http://127.0.0.1:8087/'
-for lang in ('ru','en'):
-    opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-    opener.open(base+'?lang='+lang).read()
-    target=out/lang
-    target.mkdir(exist_ok=True)
-    for page in ('index','about','gallery','world'):
-        html=opener.open(base+page+'.php').read().decode('utf-8')
-        html=re.sub(r'(["\'])\?lang=(ru|en)\1',lambda m:m.group(1)+'../'+m.group(2)+'/'+page+'.html'+m.group(1),html)
-        html=re.sub(r'(["\'])((?:index|about|gallery|world)\.php)(#[^"\']*)?\1',lambda m:m.group(1)+m.group(2).replace('.php','.html')+(m.group(3) or '')+m.group(1),html)
-        html=re.sub(r'(["\'])(css|js|images)/',r'\1../\2/',html)
-        (target/(page+'.html')).write_text(html,encoding='utf-8')
-shutil.copyfile(out/'ru'/'index.html',out/'index.html')
-(out/'_redirects').write_text('/about.php /ru/about.html 301\n/gallery.php /ru/gallery.html 301\n/world.php /ru/world.html 301\n/index.php /ru/index.html 301\n',encoding='utf-8')
+"""Render the bilingual PHP site for Cloudflare static assets."""
+from pathlib import Path
+from html.parser import HTMLParser
+import re
+import shutil
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parent
+SOURCE = ROOT / "geralt2"
+OUTPUT = ROOT / "static-export"
+PAGES = ("index", "about", "gallery", "world")
+LANGUAGES = ("ru", "en")
+
+# Render the real templates with an isolated PHP session for each invocation.
+RENDER = """
+session_start();
+$_SESSION['lang'] = $argv[1];
+session_write_close();
+$_SERVER['REQUEST_URI'] = '/' . $argv[2];
+require $argv[2];
+"""
+
+
+def path(lang, page):
+    return f"/{lang}/" + ("" if page == "index" else page)
+
+
+def render(lang, page, sessions):
+    html = subprocess.run(
+        ["php", "-d", f"session.save_path={sessions}", "-r", RENDER,
+         lang, f"{page}.php"],
+        cwd=SOURCE, check=True, stdout=subprocess.PIPE, encoding="utf-8",
+    ).stdout
+    if f'<html lang="{lang}">' not in html or "Warning:" in html:
+        raise ValueError(f"Failed to render {lang}/{page}")
+
+    # Absolute links work both on the public homepage and under /ru/ and /en/.
+    for target in PAGES:
+        html = html.replace(f'href="{target}.php', f'href="{path(lang, target)}')
+    for target in LANGUAGES:
+        html = html.replace(f'href="?lang={target}"', f'href="{path(target, page)}"')
+    html = re.sub(r"""(["'])(css|js|images)/""", r"\1/\2/", html)
+    return html.replace("</head>", '<link rel="icon" href="data:,">'
+                        '<script src="/js/language.js"></script></head>')
+
+
+class CheckLinks(HTMLParser):
+    """Reject broken page links before publishing, including on the root copy."""
+
+    def __init__(self, urls):
+        super().__init__()
+        self.urls = urls
+
+    def handle_starttag(self, tag, attrs):
+        if tag != "a":
+            return
+        href = dict(attrs).get("href", "")
+        if href.startswith(("https://", "http://", "#")):
+            return
+        if href.partition("#")[0] not in self.urls:
+            raise ValueError(f"Unresolved site link: {href}")
+
+
+def build():
+    with tempfile.TemporaryDirectory() as sessions:
+        pages = {(lang, page): render(lang, page, sessions)
+                 for lang in LANGUAGES for page in PAGES}
+
+    urls = {path(lang, page) for lang, page in pages}
+    for html in pages.values():
+        CheckLinks(urls).feed(html)
+
+    for folder in ("css", "js", "images"):
+        shutil.copytree(SOURCE / folder, OUTPUT / folder, dirs_exist_ok=True)
+    for (lang, page), html in pages.items():
+        dest = OUTPUT / lang / f"{page}.html"
+        dest.parent.mkdir(exist_ok=True)
+        dest.write_text(html, encoding="utf-8")
+    (OUTPUT / "index.html").write_text(pages["ru", "index"], encoding="utf-8")
+
+    redirects = [
+        f"/{page}{suffix} {path('ru', page)} 302"
+        for page in PAGES for suffix in ("", ".html", ".php")
+    ]
+    (OUTPUT / "_redirects").write_text("\n".join(redirects) + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    build()

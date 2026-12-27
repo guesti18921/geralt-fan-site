@@ -36,7 +36,7 @@ header.gc-cover p{color:#fff;font-size:clamp(1rem,2vw,1.5rem);text-shadow:0 2px 
 @media(max-width:650px){header.gc-cover{display:flex;padding:16px;gap:0}header.gc-cover img{max-height:none}header.gc-cover .header-content{padding:12px}}
 </style></head>', $galleryHead); ?>
 
-<body>
+<body class="gallery-page">
     <div class="language-switcher">
         <a href="?lang=en" class="<?= $_SESSION['lang'] === 'en' ? 'active' : '' ?>">EN</a>
         <a href="?lang=ru" class="<?= $_SESSION['lang'] === 'ru' ? 'active' : '' ?>">RU</a>
@@ -80,6 +80,12 @@ header.gc-cover p{color:#fff;font-size:clamp(1rem,2vw,1.5rem);text-shadow:0 2px 
     </dialog>
     <style>
     .gg-card { display:block; width:100%; padding:0; border:0; background:#222; color:#fff; font:inherit; cursor:pointer; }
+    @media (max-width:768px) {
+        .gallery-page .nav-menu { flex-direction:row; }
+        .gallery-page .nav-menu li { margin:0; }
+        .gallery-page .nav-menu a { font-size:14px; padding:8px; }
+        .gallery-container { grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr)); }
+    }
     .gg-card:focus-visible { outline:3px solid #d8b878; outline-offset:4px; }
     .gg-label { display:block; position:absolute; bottom:0; left:0; right:0; padding:12px; background:rgba(0,0,0,.8); transform:translateY(100%); transition:transform .2s; pointer-events:none; }
     .gg-card:hover .gg-label, .gg-card:focus-visible .gg-label { transform:translateY(0); }
@@ -133,7 +139,6 @@ header.gc-cover p{color:#fff;font-size:clamp(1rem,2vw,1.5rem);text-shadow:0 2px 
         viewer.addEventListener('close', () => {
             document.body.style.overflow = oldOverflow;
             opener?.focus();
-            opener?.blur();
         });
         viewer.addEventListener('keydown', event => {
             if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
